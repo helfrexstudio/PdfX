@@ -3,13 +3,17 @@ declare(strict_types=1);
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
-if ($scriptDir === '.') {
+if ($scriptDir === '.' || $scriptDir === '/') {
     $scriptDir = '';
 }
 $relativePath = $scriptDir !== '' && strpos($requestPath, $scriptDir) === 0
     ? substr($requestPath, strlen($scriptDir))
     : $requestPath;
 $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
+$cssVer = @filemtime(__DIR__ . '/assets/css/style.css') ?: '20261214';
+$i18nVer = @filemtime(__DIR__ . '/assets/js/i18n.js') ?: '20261214';
+$viewerVer = @filemtime(__DIR__ . '/assets/js/pdf_viewer.js') ?: '20261214';
+$appVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: '20261214';
 ?>
 <!DOCTYPE html>
 <html lang="az">
@@ -20,7 +24,7 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/css/style.css" />
+  <link rel="stylesheet" href="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/css/style.css?v=<?= $cssVer ?>" />
   <script>
     window.__HELFREX_BASE__ = <?= json_encode($scriptDir, JSON_UNESCAPED_SLASHES) ?>;
     window.__HELFREX_INITIAL_ROUTE__ = <?= $isAdminRoute ? '"/adminpdf"' : '"/"' ?>;
@@ -31,7 +35,7 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
   <a href="/" id="brand-lockup" class="brand-lockup" aria-label="Helfrex Home">
     <span class="brand-wordmark">Helfrex</span>
     <span class="brand-verified-badge" title="Verified" aria-label="Verified">
-      <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+      <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <circle cx="10" cy="10" r="9" fill="#10B981" />
         <path d="M6.2 10.3L8.8 12.9L14.1 7.6" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
       </svg>
@@ -47,7 +51,7 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
     </div>
     <button type="button" id="lang-toggle-btn" class="lang-toggle-btn" aria-expanded="false" aria-controls="lang-menu">
       <span class="lang-globe" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="12" cy="12" r="10" />
           <path d="M2 12h20" />
           <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
@@ -368,8 +372,8 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
   </script>
-  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/i18n.js"></script>
-  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/pdf_viewer.js"></script>
-  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/i18n.js?v=<?= $i18nVer ?>"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/pdf_viewer.js?v=<?= $viewerVer ?>"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js?v=<?= $appVer ?>"></script>
 </body>
 </html>
