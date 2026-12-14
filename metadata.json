@@ -1,0 +1,6 @@
+{
+  "name": "Helfrex",
+  "description": "Koyu gri temalı, çok dilli (AZ, TR, EN) PDF ve ses kütüphanesi, kalemli PDF okuyucu, bölünmüş not defteri ve InfinityFree PHP/MySQL paketi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

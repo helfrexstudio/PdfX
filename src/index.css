@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #141619;
+  color: #f1f3f5;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-nums {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.notebook-paper-sheet {
+  background-color: #f4e5b5;
+  background-image:
+    linear-gradient(to right, rgba(217, 119, 6, 0.22) 1px, transparent 1px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 31px,
+      rgba(146, 113, 56, 0.2) 32px
+    );
+  background-position: 44px 0, 0 24px;
+  background-size: 100% 100%, 100% 32px;
+  background-repeat: no-repeat, repeat;
+}
