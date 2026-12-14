@@ -8,8 +8,8 @@ Options -Indexes
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
-    # Protect config and SQL schema
-    RewriteRule ^(config\.php|schema\.sql)$ - [F,L,NC]
+    # Protect config file
+    RewriteRule ^config\.php$ - [F,L,NC]
 
     # Route /adminpdf to index.php SPA entry
     RewriteRule ^adminpdf/?$ index.php [L,QSA]
@@ -20,7 +20,7 @@ Options -Indexes
     RewriteRule ^ index.php [L,QSA]
 </IfModule>
 
-<FilesMatch "^(config\.php|schema\.sql)$">
+<FilesMatch "^config\.php$">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>

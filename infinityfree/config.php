@@ -51,13 +51,38 @@ function ensure_directories(): void
 
 function get_pdo(): PDO
 {
+    static $schemaEnsured = false;
+
     $dsn = sprintf('mysql:host=%s;dbname=%s;charset=%s', DB_HOST, DB_NAME, DB_CHARSET);
     $options = [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ];
-    return new PDO($dsn, DB_USER, DB_PASS, $options);
+    $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+
+    if (!$schemaEnsured) {
+        $pdo->exec(
+            "CREATE TABLE IF NOT EXISTS `books` (
+                `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+                `title` VARCHAR(255) NOT NULL,
+                `grade` TINYINT UNSIGNED NOT NULL,
+                `subject` VARCHAR(100) NOT NULL,
+                `book_type` VARCHAR(50) NOT NULL,
+                `pdf_path` VARCHAR(500) NOT NULL,
+                `cover_path` VARCHAR(500) DEFAULT NULL,
+                `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (`id`),
+                INDEX `idx_books_filter` (`grade`, `subject`, `book_type`),
+                INDEX `idx_books_title` (`title`(100)),
+                INDEX `idx_books_created` (`created_at`)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        $schemaEnsured = true;
+    }
+
+    return $pdo;
 }
 
 function json_response(array $payload, int $status = 200): void
