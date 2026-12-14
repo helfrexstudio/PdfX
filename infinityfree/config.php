@@ -1,8 +1,13 @@
 <?php
 declare(strict_types=1);
 
+ob_start();
+@ini_set('display_errors', '0');
+@ini_set('html_errors', '0');
+error_reporting(E_ALL);
+
 /**
- * Helfrex PDF & Ses Kütüphanesi - InfinityFree Yapılandırma Dosyası
+ * Helfrex PDF Kütüphanesi - InfinityFree Yapılandırma Dosyası
  * InfinityFree VistaPanel -> MySQL Databases bölümündeki bilgileri aşağıya girin.
  */
 
@@ -40,6 +45,49 @@ const ALLOWED_SUBJECTS = [
 ];
 const ALLOWED_TYPES = ['Dərslik', 'İş Dəftəri', 'Digər'];
 
+function json_response(array $payload, int $status = 200): void
+{
+    while (ob_get_level() > 0) {
+        @ob_end_clean();
+    }
+    if (!headers_sent()) {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    }
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function is_api_request(): bool
+{
+    $script = $_SERVER['SCRIPT_NAME'] ?? '';
+    return strpos($script, '/api/') !== false;
+}
+
+set_exception_handler(static function (Throwable $e): void {
+    if (is_api_request()) {
+        json_response([
+            'ok' => false,
+            'error_code' => 'server_exception',
+            'message' => $e->getMessage(),
+        ], 500);
+    }
+});
+
+register_shutdown_function(static function (): void {
+    $err = error_get_last();
+    if ($err !== null && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        if (is_api_request()) {
+            json_response([
+                'ok' => false,
+                'error_code' => 'fatal_error',
+                'message' => $err['message'],
+            ], 500);
+        }
+    }
+});
+
 function ensure_directories(): void
 {
     foreach ([UPLOAD_PDF_DIR, UPLOAD_COVER_DIR, STORAGE_DIR] as $dir) {
@@ -52,6 +100,10 @@ function ensure_directories(): void
 function get_pdo(): PDO
 {
     static $schemaEnsured = false;
+
+    if (DB_HOST === 'sqlXXX.infinityfree.com' || DB_PASS === 'YOUR_MYSQL_PASSWORD') {
+        throw new RuntimeException('config.php içindeki InfinityFree MySQL bilgileri (DB_HOST, DB_NAME, DB_USER, DB_PASS) henüz girilmemiş.');
+    }
 
     $dsn = sprintf('mysql:host=%s;dbname=%s;charset=%s', DB_HOST, DB_NAME, DB_CHARSET);
     $options = [
@@ -85,15 +137,6 @@ function get_pdo(): PDO
     return $pdo;
 }
 
-function json_response(array $payload, int $status = 200): void
-{
-    http_response_code($status);
-    header('Content-Type: application/json; charset=utf-8');
-    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
-}
-
 function get_token_secret(): string
 {
     $envSecret = getenv('HELFREX_TOKEN_SECRET');
@@ -111,8 +154,11 @@ function get_token_secret(): string
     }
 
     $generated = bin2hex(random_bytes(32));
-    @file_put_contents($secretFile, $generated, LOCK_EX);
-    return $generated;
+    if (@file_put_contents($secretFile, $generated, LOCK_EX) !== false) {
+        return $generated;
+    }
+
+    return hash_hmac('sha256', DB_HOST . '|' . DB_NAME . '|' . DB_USER . '|' . ADMIN_PASSWORD_HASH, __FILE__);
 }
 
 function base64url_encode(string $data): string
@@ -199,6 +245,11 @@ function require_admin_token(): array
     return $payload;
 }
 
+function str_length_utf8(string $s): int
+{
+    return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : strlen($s);
+}
+
 function is_valid_pdf_file(string $tmpPath): bool
 {
     if (!is_uploaded_file($tmpPath) || !is_readable($tmpPath)) {
@@ -216,10 +267,10 @@ function is_valid_pdf_file(string $tmpPath): bool
     }
 
     if (function_exists('finfo_open')) {
-        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        $finfo = @finfo_open(FILEINFO_MIME_TYPE);
         if ($finfo) {
-            $mime = finfo_file($finfo, $tmpPath);
-            finfo_close($finfo);
+            $mime = @finfo_file($finfo, $tmpPath);
+            @finfo_close($finfo);
             if ($mime !== false && !in_array($mime, ['application/pdf', 'application/x-pdf', 'application/octet-stream'], true)) {
                 return false;
             }
@@ -227,22 +278,6 @@ function is_valid_pdf_file(string $tmpPath): bool
     }
 
     return true;
-}
-
-function sanitize_audio_url(?string $raw): ?string
-{
-    $trimmed = trim((string) $raw);
-    if ($trimmed === '') {
-        return null;
-    }
-    if (!filter_var($trimmed, FILTER_VALIDATE_URL)) {
-        return null;
-    }
-    $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
-    if (!in_array($scheme, ['http', 'https'], true)) {
-        return null;
-    }
-    return $trimmed;
 }
 
 function save_cover_from_base64(?string $dataUrl, string $prefix): ?string

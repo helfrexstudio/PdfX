@@ -5,6 +5,33 @@
   let allBooks = [];
   let deleteConfirmStep = {}; // { [bookId]: 1 | 2 }
 
+  function baseUrl(path) {
+    const base = window.__HELFREX_BASE__ || "";
+    return `${base}/${String(path || "").replace(/^\/+/, "")}`;
+  }
+
+  async function fetchJsonSafe(url, options) {
+    const res = await fetch(url, options);
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      const snippet = rawText.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 180);
+      const err = new Error(`HTTP ${res.status} — ${snippet || "Invalid server response"}`);
+      err.status = res.status;
+      throw err;
+    }
+
+    if (!res.ok || !data || !data.ok) {
+      const err = new Error((data && data.message) || `HTTP ${res.status}`);
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    return data;
+  }
+
   const els = {
     brandLockup: () => document.getElementById("brand-lockup"),
     langToggleBtn: () => document.getElementById("lang-toggle-btn"),
@@ -38,7 +65,10 @@
   };
 
   function isAdminPath() {
-    return /^\/adminpdf\/?$/.test(window.location.pathname) || window.__HELFREX_INITIAL_ROUTE__ === "/adminpdf";
+    const base = window.__HELFREX_BASE__ || "";
+    const path = window.location.pathname;
+    const rel = base && path.startsWith(base) ? path.slice(base.length) : path;
+    return /^\/adminpdf\/?$/.test(rel) || window.__HELFREX_INITIAL_ROUTE__ === "/adminpdf";
   }
 
   function showStatus(el, message, type) {
@@ -71,9 +101,9 @@
     if (book.cover_path) {
       const img = document.createElement("img");
       img.className = "book-cover-img";
-      img.src = book.cover_path.startsWith("/") || book.cover_path.startsWith("http")
+      img.src = book.cover_path.startsWith("http")
         ? book.cover_path
-        : "/" + book.cover_path;
+        : baseUrl(book.cover_path);
       img.alt = book.title;
       img.loading = "lazy";
       img.onerror = () => {
@@ -180,16 +210,12 @@
     if (bookType !== "all") params.set("book_type", bookType);
 
     try {
-      const res = await fetch(`/api/books_list.php?${params.toString()}`);
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        throw new Error(data.message || "Error");
-      }
+      const data = await fetchJsonSafe(baseUrl(`api/books_list.php?${params.toString()}`));
       allBooks = data.books || [];
       renderLibraryBooks(allBooks);
       renderAdminLists();
-    } catch {
-      showStatus(status, t("booksLoadError"), "error");
+    } catch (err) {
+      showStatus(status, err.message || t("booksLoadError"), "error");
     }
   }
 
@@ -356,7 +382,7 @@
     const { t } = window.HelfrexI18n;
     const feedback = els.adminFeedback();
     try {
-      const res = await fetch("/api/books_delete.php", {
+      await fetchJsonSafe(baseUrl("api/books_delete.php"), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -365,18 +391,14 @@
         },
         body: JSON.stringify({ id: bookId })
       });
-      const data = await res.json();
-      if (res.status === 401) {
-        handleExpiredAdminSession();
-        return;
-      }
-      if (!res.ok || !data.ok) {
-        throw new Error(data.message || "Delete failed");
-      }
       delete deleteConfirmStep[bookId];
       showStatus(feedback, t("bookDeletedMsg"), "success");
       await fetchBooks();
     } catch (err) {
+      if (err.status === 401) {
+        handleExpiredAdminSession();
+        return;
+      }
       showStatus(feedback, err.message || "Delete failed", "error");
     }
   }
@@ -415,8 +437,9 @@
   }
 
   function navigateTo(path) {
+    const base = window.__HELFREX_BASE__ || "";
     window.__HELFREX_INITIAL_ROUTE__ = path;
-    window.history.pushState({}, "", path);
+    window.history.pushState({}, "", `${base}${path}`);
     renderRouteView();
   }
 
@@ -494,23 +517,22 @@
       const password = els.adminPasswordInput()?.value || "";
 
       try {
-        const res = await fetch("/api/admin_login.php", {
+        const data = await fetchJsonSafe(baseUrl("api/admin_login.php"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ full_name: fullName, password })
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          showStatus(els.adminLoginError(), t("loginInvalid"), "error");
-          return;
-        }
         adminToken = data.token;
         adminFullName = data.admin?.full_name || fullName;
         if (els.adminPasswordInput()) els.adminPasswordInput().value = "";
         renderRouteView();
         await fetchBooks();
-      } catch {
-        showStatus(els.adminLoginError(), t("loginInvalid"), "error");
+      } catch (err) {
+        showStatus(
+          els.adminLoginError(),
+          err.status === 401 ? t("loginInvalid") : err.message || t("loginInvalid"),
+          "error"
+        );
       }
     });
 
@@ -555,7 +577,7 @@
           fd.append("cover_data", coverDataUrl);
         }
 
-        const res = await fetch("/api/books_create.php", {
+        await fetchJsonSafe(baseUrl("api/books_create.php"), {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${adminToken}`,
@@ -563,19 +585,15 @@
           },
           body: fd
         });
-        const data = await res.json();
-        if (res.status === 401) {
-          handleExpiredAdminSession();
-          return;
-        }
-        if (!res.ok || !data.ok) {
-          throw new Error(data.message || "Upload failed");
-        }
 
         els.adminAddForm().reset();
         showStatus(feedback, t("bookCreatedMsg"), "success");
         await fetchBooks();
       } catch (err) {
+        if (err.status === 401) {
+          handleExpiredAdminSession();
+          return;
+        }
         showStatus(feedback, err.message || "Upload failed", "error");
       } finally {
         submitBtn.disabled = false;
@@ -604,7 +622,7 @@
           }
         }
 
-        const res = await fetch("/api/books_update.php", {
+        await fetchJsonSafe(baseUrl("api/books_update.php"), {
           method: "POST",
           headers: {
             "Authorization": `Bearer ${adminToken}`,
@@ -612,19 +630,15 @@
           },
           body: fd
         });
-        const data = await res.json();
-        if (res.status === 401) {
-          handleExpiredAdminSession();
-          return;
-        }
-        if (!res.ok || !data.ok) {
-          throw new Error(data.message || "Update failed");
-        }
 
         els.adminEditModal()?.classList.add("hidden");
         showStatus(feedback, t("bookUpdatedMsg"), "success");
         await fetchBooks();
       } catch (err) {
+        if (err.status === 401) {
+          handleExpiredAdminSession();
+          return;
+        }
         showStatus(feedback, err.message || "Update failed", "error");
       } finally {
         submitBtn.disabled = false;

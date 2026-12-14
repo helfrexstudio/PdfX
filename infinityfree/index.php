@@ -2,7 +2,14 @@
 declare(strict_types=1);
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $requestPath);
+$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
+if ($scriptDir === '.') {
+    $scriptDir = '';
+}
+$relativePath = $scriptDir !== '' && strpos($requestPath, $scriptDir) === 0
+    ? substr($requestPath, strlen($scriptDir))
+    : $requestPath;
+$isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
 ?>
 <!DOCTYPE html>
 <html lang="az">
@@ -13,8 +20,9 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $requestPath);
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/assets/css/style.css" />
+  <link rel="stylesheet" href="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/css/style.css" />
   <script>
+    window.__HELFREX_BASE__ = <?= json_encode($scriptDir, JSON_UNESCAPED_SLASHES) ?>;
     window.__HELFREX_INITIAL_ROUTE__ = <?= $isAdminRoute ? '"/adminpdf"' : '"/"' ?>;
   </script>
 </head>
@@ -360,8 +368,8 @@ $isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $requestPath);
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
   </script>
-  <script src="/assets/js/i18n.js"></script>
-  <script src="/assets/js/pdf_viewer.js"></script>
-  <script src="/assets/js/app.js"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/i18n.js"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/pdf_viewer.js"></script>
+  <script src="<?= htmlspecialchars($scriptDir, ENT_QUOTES, 'UTF-8') ?>/assets/js/app.js"></script>
 </body>
 </html>

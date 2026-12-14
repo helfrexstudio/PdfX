@@ -213,9 +213,10 @@
     }
 
     try {
-      const pdfUrl = book.pdf_path.startsWith("/") || book.pdf_path.startsWith("http")
+      const base = window.__HELFREX_BASE__ || "";
+      const pdfUrl = book.pdf_path.startsWith("http")
         ? book.pdf_path
-        : "/" + book.pdf_path;
+        : `${base}/${book.pdf_path.replace(/^\/+/, "")}`;
 
       const loadingTask = window.pdfjsLib.getDocument({ url: pdfUrl });
       const pdfDoc = await loadingTask.promise;

@@ -9,13 +9,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 require_admin_token();
 
+if (empty($_POST) && empty($_FILES) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+    json_response([
+        'ok' => false,
+        'error_code' => 'payload_too_large',
+        'message' => 'Yüklənən PDF faylı serverin maksimum ölçü limitini aşır (InfinityFree ~10 MB).',
+    ], 413);
+}
+
 $title = trim((string) ($_POST['title'] ?? ''));
 $grade = (int) ($_POST['grade'] ?? 0);
 $subject = trim((string) ($_POST['subject'] ?? ''));
 $bookType = trim((string) ($_POST['book_type'] ?? ''));
 $coverData = (string) ($_POST['cover_data'] ?? '');
 
-if ($title === '' || mb_strlen($title) > 255) {
+if ($title === '' || str_length_utf8($title) > 255) {
     json_response(['ok' => false, 'error_code' => 'invalid_title', 'message' => 'Book title is required.'], 400);
 }
 if (!in_array($grade, ALLOWED_GRADES, true)) {

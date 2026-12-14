@@ -69,6 +69,6 @@ try {
     json_response([
         'ok' => false,
         'error_code' => 'database_error',
-        'message' => 'Could not load books from database.',
+        'message' => 'Veritabanı xətası: ' . $e->getMessage(),
     ], 500);
 }

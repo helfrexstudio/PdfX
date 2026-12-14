@@ -19,7 +19,7 @@ $coverData = (string) ($_POST['cover_data'] ?? '');
 if ($id <= 0) {
     json_response(['ok' => false, 'error_code' => 'invalid_id', 'message' => 'Valid book ID is required.'], 400);
 }
-if ($title === '' || mb_strlen($title) > 255) {
+if ($title === '' || str_length_utf8($title) > 255) {
     json_response(['ok' => false, 'error_code' => 'invalid_title', 'message' => 'Book title is required.'], 400);
 }
 if (!in_array($grade, ALLOWED_GRADES, true)) {
