@@ -11,10 +11,22 @@ error_reporting(E_ALL);
  * InfinityFree VistaPanel -> MySQL Databases bölümündeki bilgileri aşağıya girin.
  */
 
-define('DB_HOST', getenv('HELFREX_DB_HOST') ?: 'sqlXXX.infinityfree.com');
-define('DB_NAME', getenv('HELFREX_DB_NAME') ?: 'if0_XXXXXXXX_helfrex');
-define('DB_USER', getenv('HELFREX_DB_USER') ?: 'if0_XXXXXXXX');
-define('DB_PASS', getenv('HELFREX_DB_PASS') ?: 'YOUR_MYSQL_PASSWORD');
+if (is_file(__DIR__ . '/config.local.php')) {
+    require_once __DIR__ . '/config.local.php';
+}
+
+if (!defined('DB_HOST')) {
+    define('DB_HOST', getenv('HELFREX_DB_HOST') ?: 'sql203.infinityfree.com');
+}
+if (!defined('DB_NAME')) {
+    define('DB_NAME', getenv('HELFREX_DB_NAME') ?: 'if0_43656556_helfrex');
+}
+if (!defined('DB_USER')) {
+    define('DB_USER', getenv('HELFREX_DB_USER') ?: 'if0_43656556');
+}
+if (!defined('DB_PASS')) {
+    define('DB_PASS', getenv('HELFREX_DB_PASS') ?: 'YOUR_MYSQL_PASSWORD');
+}
 define('DB_CHARSET', 'utf8mb4');
 
 define('ADMIN_FULL_NAME', 'Mustafa Əliyev');

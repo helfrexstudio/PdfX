@@ -6,7 +6,7 @@
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Protect config and storage from direct web access
-    RewriteRule ^config\.php$ - [F,L,NC]
+    RewriteRule ^config(?:\.local)?\.php$ - [F,L,NC]
     RewriteRule ^storage(/|$) - [F,L,NC]
 
     # Route /adminpdf directly to index.php

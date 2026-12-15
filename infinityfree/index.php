@@ -2,14 +2,20 @@
 declare(strict_types=1);
 
 $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
-if ($scriptDir === '.' || $scriptDir === '/') {
-    $scriptDir = '';
+if (defined('HELFREX_BASE_PATH')) {
+    $scriptDir = HELFREX_BASE_PATH;
+} else {
+    $scriptDir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php')), '/');
+    if ($scriptDir === '.' || $scriptDir === '/') {
+        $scriptDir = '';
+    }
 }
 $relativePath = $scriptDir !== '' && strpos($requestPath, $scriptDir) === 0
     ? substr($requestPath, strlen($scriptDir))
     : $requestPath;
-$isAdminRoute = (bool) preg_match('#^/adminpdf/?$#', $relativePath ?: '/');
+$isAdminRoute = (defined('HELFREX_FORCE_ADMIN') && HELFREX_FORCE_ADMIN === true)
+    || isset($_GET['adminpdf'])
+    || (bool) preg_match('#^/adminpdf(?:\.php)?/?$#', $relativePath ?: '/');
 $cssVer = @filemtime(__DIR__ . '/assets/css/style.css') ?: '20261214';
 $i18nVer = @filemtime(__DIR__ . '/assets/js/i18n.js') ?: '20261214';
 $viewerVer = @filemtime(__DIR__ . '/assets/js/pdf_viewer.js') ?: '20261214';
@@ -32,7 +38,7 @@ $appVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: '20261214';
 </head>
 <body>
   <!-- Fixed Top-Left Brand Lockup -->
-  <a href="/" id="brand-lockup" class="brand-lockup" aria-label="Helfrex Home">
+  <a href="<?= htmlspecialchars($scriptDir !== '' ? $scriptDir . '/' : '/', ENT_QUOTES, 'UTF-8') ?>" id="brand-lockup" class="brand-lockup" aria-label="Helfrex Home">
     <span class="brand-wordmark">Helfrex</span>
     <span class="brand-verified-badge" title="Verified" aria-label="Verified">
       <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">

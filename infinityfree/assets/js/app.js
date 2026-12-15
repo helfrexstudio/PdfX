@@ -68,7 +68,8 @@
     const base = window.__HELFREX_BASE__ || "";
     const path = window.location.pathname;
     const rel = base && path.startsWith(base) ? path.slice(base.length) : path;
-    return /^\/adminpdf\/?$/.test(rel) || window.__HELFREX_INITIAL_ROUTE__ === "/adminpdf";
+    const params = new URLSearchParams(window.location.search);
+    return /^\/adminpdf(?:\.php)?\/?$/.test(rel) || params.has("adminpdf") || window.__HELFREX_INITIAL_ROUTE__ === "/adminpdf";
   }
 
   function showStatus(el, message, type) {
