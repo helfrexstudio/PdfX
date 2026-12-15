@@ -613,6 +613,13 @@ body {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.reader-stage-wrap {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .reader-stage,
 .notebook-panel {
   background: var(--bg-surface);
@@ -622,13 +629,18 @@ body {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: flex-start;
   min-height: 65vh;
 }
 
+.reader-stage {
+  max-height: 82vh;
+  touch-action: pan-x pan-y;
+}
+
 .reader-loading {
-  margin: 24px 0;
+  margin: 24px auto;
   color: var(--text-secondary);
   font-size: 0.95rem;
 }
@@ -636,14 +648,14 @@ body {
 .pdf-canvas-stack {
   position: relative;
   display: inline-block;
+  margin: 0 auto;
+  flex-shrink: 0;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   background: #ffffff;
 }
 
 #pdf-render-canvas {
   display: block;
-  max-width: 100%;
-  height: auto;
 }
 
 #pdf-draw-canvas {
@@ -660,10 +672,62 @@ body {
   cursor: crosshair;
 }
 
-/* Yellowed Notebook Sheet matching PDF size */
+.pdf-zoom-hud {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  background: rgba(20, 22, 25, 0.92);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(6px);
+}
+
+.pdf-zoom-btn,
+.pdf-zoom-label {
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease;
+}
+
+.pdf-zoom-btn {
+  width: 28px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pdf-zoom-label {
+  min-width: 48px;
+  padding: 0 6px;
+  font-family: "IBM Plex Mono", monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.pdf-zoom-btn:hover,
+.pdf-zoom-label:hover {
+  background: var(--bg-elevated);
+}
+
+/* Yellowed Notebook Sheet matching base 1x PDF size */
 .notebook-paper-stack {
   position: relative;
   display: inline-block;
+  margin: 0 auto;
+  flex-shrink: 0;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
   background-color: #f4e5b5;
   background-image:
@@ -681,8 +745,6 @@ body {
 
 #notebook-draw-canvas {
   display: block;
-  max-width: 100%;
-  height: auto;
   touch-action: none;
   cursor: crosshair;
 }

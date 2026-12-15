@@ -1,11 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Eraser,
+  Minus,
   NotebookPen,
   PenTool,
+  Plus,
 } from 'lucide-react';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
 import { LangCode, TRANSLATIONS } from '../i18n';
@@ -16,6 +18,13 @@ interface PdfReaderProps {
   book: BookItem;
   lang: LangCode;
   onBack: () => void;
+}
+
+const MIN_ZOOM = 0.6;
+const MAX_ZOOM = 4;
+
+function clampZoom(value: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(value * 1000) / 1000));
 }
 
 export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
@@ -32,16 +41,33 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
   const [penColor, setPenColor] = useState<string>('#1e293b');
   const [penWidth, setPenWidth] = useState<number>(3);
   const [notebookOpen, setNotebookOpen] = useState<boolean>(false);
+  const [zoomPercent, setZoomPercent] = useState<number>(100);
 
   const pageDrawingsRef = useRef<Record<number, string>>({});
   const pageNotebookDrawingsRef = useRef<Record<number, string>>({});
+
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const pdfStackRef = useRef<HTMLDivElement | null>(null);
   const renderCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const notebookCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
   const renderTaskRef = useRef<RenderTask | null>(null);
   const isDrawingPdfRef = useRef<boolean>(false);
   const isDrawingNotebookRef = useRef<boolean>(false);
+
+  const zoomRef = useRef<number>(1);
+  const baseSizeRef = useRef<{ width: number; height: number; baseScale: number }>({
+    width: 0,
+    height: 0,
+    baseScale: 1,
+  });
+  const activeTouchCountRef = useRef<number>(0);
+  const zoomRenderTimerRef = useRef<number | null>(null);
+  const renderedPageMetaRef = useRef<{ page: number; notebookOpen: boolean }>({
+    page: 0,
+    notebookOpen: false,
+  });
 
   // Load PDF document
   useEffect(() => {
@@ -52,6 +78,10 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
     setCurrentPage(1);
     setTotalPages(0);
     setPageInput('1');
+    zoomRef.current = 1;
+    setZoomPercent(100);
+    baseSizeRef.current = { width: 0, height: 0, baseScale: 1 };
+    renderedPageMetaRef.current = { page: 0, notebookOpen: false };
     pageDrawingsRef.current = {};
     pageNotebookDrawingsRef.current = {};
 
@@ -84,6 +114,9 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
 
     return () => {
       cancelled = true;
+      if (zoomRenderTimerRef.current !== null) {
+        window.clearTimeout(zoomRenderTimerRef.current);
+      }
       if (renderTaskRef.current) {
         renderTaskRef.current.cancel();
       }
@@ -107,43 +140,86 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
     img.src = dataUrl;
   };
 
-  // Render active page and match yellowed notebook sheet dimensions identically
-  useEffect(() => {
-    if (!pdfDoc || currentPage < 1) return;
-    let cancelled = false;
+  const applyDisplayZoomStyles = useCallback((nextZoom: number) => {
+    const { width, height } = baseSizeRef.current;
+    const stack = pdfStackRef.current;
+    const renderCanvas = renderCanvasRef.current;
+    if (!stack || !renderCanvas || width <= 0 || height <= 0) return;
 
-    const frameId = window.requestAnimationFrame(async () => {
+    const displayW = Math.max(1, Math.round(width * nextZoom));
+    const displayH = Math.max(1, Math.round(height * nextZoom));
+    stack.style.width = `${displayW}px`;
+    stack.style.height = `${displayH}px`;
+    renderCanvas.style.width = `${displayW}px`;
+    renderCanvas.style.height = `${displayH}px`;
+  }, []);
+
+  const renderPdfAtZoom = useCallback(
+    async (pageNumber: number, targetZoom: number, updateOverlaySizes: boolean) => {
+      if (!pdfDoc || pageNumber < 1) return;
+
+      const renderCanvas = renderCanvasRef.current;
+      const drawCanvas = drawCanvasRef.current;
+      const nbCanvas = notebookCanvasRef.current;
+      const stack = pdfStackRef.current;
+      if (!renderCanvas || !drawCanvas || !stack) return;
+
       try {
         if (renderTaskRef.current) {
           renderTaskRef.current.cancel();
         }
-        const page = await pdfDoc.getPage(currentPage);
-        if (cancelled) return;
 
-        const renderCanvas = renderCanvasRef.current;
-        const drawCanvas = drawCanvasRef.current;
-        const nbCanvas = notebookCanvasRef.current;
-        if (!renderCanvas || !drawCanvas) return;
-
+        const page = await pdfDoc.getPage(pageNumber);
         const baseViewport = page.getViewport({ scale: 1 });
-        const stageWidth = stageRef.current
-          ? Math.max(300, stageRef.current.clientWidth - 40)
-          : 760;
-        const maxScale = notebookOpen ? 1.2 : 1.45;
-        const targetScale = Math.min(maxScale, stageWidth / baseViewport.width);
 
-        const viewport = page.getViewport({ scale: targetScale });
-        const w = Math.floor(viewport.width);
-        const h = Math.floor(viewport.height);
+        let baseWidth = baseSizeRef.current.width;
+        let baseHeight = baseSizeRef.current.height;
+        let baseScale = baseSizeRef.current.baseScale;
 
-        renderCanvas.width = w;
-        renderCanvas.height = h;
-        drawCanvas.width = w;
-        drawCanvas.height = h;
-        if (nbCanvas) {
-          nbCanvas.width = w;
-          nbCanvas.height = h;
+        if (updateOverlaySizes || baseWidth <= 0 || baseHeight <= 0) {
+          const stageWidth = stageRef.current
+            ? Math.max(280, stageRef.current.clientWidth - 36)
+            : 760;
+          const maxScale = notebookOpen ? 1.25 : 1.45;
+          baseScale = Math.min(maxScale, stageWidth / baseViewport.width);
+          const fittedViewport = page.getViewport({ scale: baseScale });
+          baseWidth = Math.floor(fittedViewport.width);
+          baseHeight = Math.floor(fittedViewport.height);
+          baseSizeRef.current = { width: baseWidth, height: baseHeight, baseScale };
+
+          const overlayDpr = Math.min(2, Math.max(1.5, window.devicePixelRatio || 1));
+          drawCanvas.width = Math.floor(baseWidth * overlayDpr);
+          drawCanvas.height = Math.floor(baseHeight * overlayDpr);
+
+          if (nbCanvas) {
+            nbCanvas.width = Math.floor(baseWidth * overlayDpr);
+            nbCanvas.height = Math.floor(baseHeight * overlayDpr);
+            nbCanvas.style.width = `${baseWidth}px`;
+            nbCanvas.style.height = `${baseHeight}px`;
+          }
         }
+
+        const displayW = Math.max(1, Math.round(baseWidth * targetZoom));
+        const displayH = Math.max(1, Math.round(baseHeight * targetZoom));
+
+        stack.style.width = `${displayW}px`;
+        stack.style.height = `${displayH}px`;
+        renderCanvas.style.width = `${displayW}px`;
+        renderCanvas.style.height = `${displayH}px`;
+
+        // High-DPI backing resolution so text stays razor-sharp on mobile, Retina, and zoomed views
+        const rawDpr = window.devicePixelRatio || 1;
+        const targetDpr = Math.min(3, Math.max(2, rawDpr));
+        const maxCanvasDim = 4096;
+        const idealBackingW = displayW * targetDpr;
+        const idealBackingH = displayH * targetDpr;
+        const clampRatio = Math.min(1, maxCanvasDim / Math.max(idealBackingW, idealBackingH, 1));
+        const backingW = Math.max(1, Math.floor(idealBackingW * clampRatio));
+        const renderScale = backingW / baseViewport.width;
+        const hiResViewport = page.getViewport({ scale: renderScale });
+
+        renderCanvas.width = Math.floor(hiResViewport.width);
+        renderCanvas.height = Math.floor(hiResViewport.height);
 
         const ctx = renderCanvas.getContext('2d');
         if (!ctx) return;
@@ -151,18 +227,17 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
         const task = page.render({
           canvasContext: ctx,
           canvas: renderCanvas,
-          viewport,
+          viewport: hiResViewport,
         });
         renderTaskRef.current = task;
         await task.promise;
-        if (cancelled) return;
+        renderTaskRef.current = null;
 
-        restoreCanvasImage(drawCanvas, pageDrawingsRef.current[currentPage]);
-        restoreCanvasImage(
-          nbCanvas,
-          pageNotebookDrawingsRef.current[currentPage]
-        );
-        setPageInput(String(currentPage));
+        if (updateOverlaySizes) {
+          restoreCanvasImage(drawCanvas, pageDrawingsRef.current[pageNumber]);
+          restoreCanvasImage(nbCanvas, pageNotebookDrawingsRef.current[pageNumber]);
+        }
+        setPageInput(String(pageNumber));
       } catch (err) {
         if (
           err &&
@@ -172,18 +247,158 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
         ) {
           return;
         }
-        if (!cancelled) {
-          const msg = err instanceof Error ? err.message : '';
-          setErrorMessage(msg ? `${t.pdfLoadError} (${msg})` : t.pdfLoadError);
-        }
+        const msg = err instanceof Error ? err.message : '';
+        setErrorMessage(msg ? `${t.pdfLoadError} (${msg})` : t.pdfLoadError);
       }
-    });
+    },
+    [pdfDoc, notebookOpen, t.pdfLoadError]
+  );
 
+  // Render active page when page, document, or split notebook mode changes
+  useEffect(() => {
+    if (!pdfDoc || currentPage < 1) return;
+    const frameId = window.requestAnimationFrame(() => {
+      renderedPageMetaRef.current = { page: currentPage, notebookOpen };
+      renderPdfAtZoom(currentPage, zoomRef.current, true);
+    });
     return () => {
-      cancelled = true;
       window.cancelAnimationFrame(frameId);
     };
-  }, [pdfDoc, currentPage, notebookOpen]);
+  }, [pdfDoc, currentPage, notebookOpen, renderPdfAtZoom]);
+
+  const scheduleHiResZoomRender = useCallback(
+    (nextZoom: number) => {
+      if (zoomRenderTimerRef.current !== null) {
+        window.clearTimeout(zoomRenderTimerRef.current);
+      }
+      zoomRenderTimerRef.current = window.setTimeout(() => {
+        zoomRenderTimerRef.current = null;
+        renderPdfAtZoom(currentPage, nextZoom, false);
+      }, 110);
+    },
+    [currentPage, renderPdfAtZoom]
+  );
+
+  const updateZoomAroundPoint = useCallback(
+    (nextZoomRaw: number, clientX?: number, clientY?: number) => {
+      const stage = stageRef.current;
+      const stack = pdfStackRef.current;
+      const prevZoom = zoomRef.current;
+      const nextZoom = clampZoom(nextZoomRaw);
+
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+
+      let ratioX = 0.5;
+      let ratioY = 0.5;
+      let offsetInStageX = stage ? stage.clientWidth / 2 : 0;
+      let offsetInStageY = stage ? stage.clientHeight / 2 : 0;
+
+      if (stage && stack && typeof clientX === 'number' && typeof clientY === 'number') {
+        const stageRect = stage.getBoundingClientRect();
+        const stackRect = stack.getBoundingClientRect();
+        offsetInStageX = clientX - stageRect.left;
+        offsetInStageY = clientY - stageRect.top;
+        if (stackRect.width > 0 && stackRect.height > 0) {
+          ratioX = Math.min(1, Math.max(0, (clientX - stackRect.left) / stackRect.width));
+          ratioY = Math.min(1, Math.max(0, (clientY - stackRect.top) / stackRect.height));
+        }
+      }
+
+      zoomRef.current = nextZoom;
+      setZoomPercent(Math.round(nextZoom * 100));
+      applyDisplayZoomStyles(nextZoom);
+
+      if (stage && stack) {
+        const nextStackRect = stack.getBoundingClientRect();
+        const stageRect = stage.getBoundingClientRect();
+        const targetClientX = nextStackRect.left + ratioX * nextStackRect.width;
+        const targetClientY = nextStackRect.top + ratioY * nextStackRect.height;
+        stage.scrollLeft += targetClientX - (stageRect.left + offsetInStageX);
+        stage.scrollTop += targetClientY - (stageRect.top + offsetInStageY);
+      }
+
+      scheduleHiResZoomRender(nextZoom);
+    },
+    [applyDisplayZoomStyles, scheduleHiResZoomRender]
+  );
+
+  // Bind PDF-only zoom gestures: Ctrl+Wheel, Laptop Trackpad Pinch, Mobile 2-finger Pinch
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || loading || !pdfDoc) return;
+
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+
+    const getTouchDist = (touches: TouchList) => {
+      const t0 = touches[0];
+      const t1 = touches[1];
+      return Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
+    };
+
+    const getTouchMid = (touches: TouchList) => ({
+      x: (touches[0].clientX + touches[1].clientX) / 2,
+      y: (touches[0].clientY + touches[1].clientY) / 2,
+    });
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        const factor = Math.exp(-e.deltaY * 0.0045);
+        updateZoomAroundPoint(zoomRef.current * factor, e.clientX, e.clientY);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        isDrawingPdfRef.current = false;
+        pinchStartDist = getTouchDist(e.touches);
+        pinchStartZoom = zoomRef.current;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches);
+        const mid = getTouchMid(e.touches);
+        updateZoomAroundPoint(pinchStartZoom * (dist / pinchStartDist), mid.x, mid.y);
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      activeTouchCountRef.current = e.touches.length;
+      if (e.touches.length < 2) {
+        pinchStartDist = 0;
+      }
+    };
+
+    const onGesturePrevent = (e: Event) => {
+      e.preventDefault();
+    };
+
+    stage.addEventListener('wheel', onWheel, { passive: false });
+    stage.addEventListener('touchstart', onTouchStart, { passive: false });
+    stage.addEventListener('touchmove', onTouchMove, { passive: false });
+    stage.addEventListener('touchend', onTouchEnd, { passive: true });
+    stage.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    stage.addEventListener('gesturestart', onGesturePrevent, { passive: false });
+    stage.addEventListener('gesturechange', onGesturePrevent, { passive: false });
+
+    return () => {
+      stage.removeEventListener('wheel', onWheel);
+      stage.removeEventListener('touchstart', onTouchStart);
+      stage.removeEventListener('touchmove', onTouchMove);
+      stage.removeEventListener('touchend', onTouchEnd);
+      stage.removeEventListener('touchcancel', onTouchEnd);
+      stage.removeEventListener('gesturestart', onGesturePrevent);
+      stage.removeEventListener('gesturechange', onGesturePrevent);
+    };
+  }, [loading, pdfDoc, updateZoomAroundPoint]);
 
   const saveCurrentCanvases = () => {
     const drawCanvas = drawCanvasRef.current;
@@ -262,25 +477,32 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
     if (!canvas || (requirePenToggle && !penEnabled)) return;
+    if (requirePenToggle && activeTouchCountRef.current >= 2) return;
     activeFlag.current = true;
     canvas.setPointerCapture(e.pointerId);
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const { x, y } = getPointerCoords(canvas, e);
+    const strokeScale = baseSizeRef.current.width > 0 ? canvas.width / baseSizeRef.current.width : 1;
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.strokeStyle = penColor;
-    ctx.lineWidth = penWidth;
+    ctx.lineWidth = penWidth * strokeScale;
   };
 
   const handleCanvasPointerMove = (
     canvas: HTMLCanvasElement | null,
     activeFlag: React.MutableRefObject<boolean>,
+    requirePenToggle: boolean,
     e: React.PointerEvent<HTMLCanvasElement>
   ) => {
     if (!canvas || !activeFlag.current) return;
+    if (requirePenToggle && activeTouchCountRef.current >= 2) {
+      activeFlag.current = false;
+      return;
+    }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const { x, y } = getPointerCoords(canvas, e);
@@ -434,45 +656,80 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
           notebookOpen ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
         }`}
       >
-        <div
-          ref={stageRef}
-          className="flex min-h-[65vh] flex-col items-center justify-start overflow-auto rounded-xl border border-[#2f343d] bg-[#1b1e23] p-4"
-        >
-          {loading && (
-            <div className="my-12 text-sm text-[#a1a8b3]">{t.loadingPdf}</div>
-          )}
+        <div className="relative flex min-h-[65vh] flex-col rounded-xl border border-[#2f343d] bg-[#1b1e23]">
+          <div
+            ref={stageRef}
+            style={{ touchAction: 'pan-x pan-y' }}
+            className="flex max-h-[82vh] min-h-[65vh] flex-1 flex-col items-start overflow-auto p-4"
+          >
+            {loading && (
+              <div className="mx-auto my-12 text-sm text-[#a1a8b3]">{t.loadingPdf}</div>
+            )}
+
+            {!loading && pdfDoc && (
+              <div
+                ref={pdfStackRef}
+                className="relative mx-auto shrink-0 bg-white shadow-2xl"
+              >
+                <canvas
+                  ref={renderCanvasRef}
+                  className="block"
+                />
+                <canvas
+                  ref={drawCanvasRef}
+                  onPointerDown={(e) =>
+                    handleCanvasPointerDown(
+                      drawCanvasRef.current,
+                      isDrawingPdfRef,
+                      true,
+                      e
+                    )
+                  }
+                  onPointerMove={(e) =>
+                    handleCanvasPointerMove(
+                      drawCanvasRef.current,
+                      isDrawingPdfRef,
+                      true,
+                      e
+                    )
+                  }
+                  onPointerUp={() => handleCanvasPointerUp(isDrawingPdfRef)}
+                  onPointerCancel={() => handleCanvasPointerUp(isDrawingPdfRef)}
+                  className={`absolute inset-0 h-full w-full touch-none ${
+                    penEnabled
+                      ? 'pointer-events-auto cursor-crosshair'
+                      : 'pointer-events-none'
+                  }`}
+                />
+              </div>
+            )}
+          </div>
 
           {!loading && pdfDoc && (
-            <div className="relative inline-block bg-white shadow-2xl">
-              <canvas
-                ref={renderCanvasRef}
-                className="block h-auto max-w-full"
-              />
-              <canvas
-                ref={drawCanvasRef}
-                onPointerDown={(e) =>
-                  handleCanvasPointerDown(
-                    drawCanvasRef.current,
-                    isDrawingPdfRef,
-                    true,
-                    e
-                  )
-                }
-                onPointerMove={(e) =>
-                  handleCanvasPointerMove(
-                    drawCanvasRef.current,
-                    isDrawingPdfRef,
-                    e
-                  )
-                }
-                onPointerUp={() => handleCanvasPointerUp(isDrawingPdfRef)}
-                onPointerCancel={() => handleCanvasPointerUp(isDrawingPdfRef)}
-                className={`absolute inset-0 h-full w-full touch-none ${
-                  penEnabled
-                    ? 'pointer-events-auto cursor-crosshair'
-                    : 'pointer-events-none'
-                }`}
-              />
+            <div className="pointer-events-auto absolute right-3 bottom-3 z-20 inline-flex items-center gap-1 rounded-lg border border-[#2f343d] bg-[#141619]/92 p-1 shadow-lg backdrop-blur-sm">
+              <button
+                type="button"
+                onClick={() => updateZoomAroundPoint(zoomRef.current - 0.25)}
+                aria-label="Zoom out PDF"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#f1f3f5] transition-colors hover:bg-[#23272e]"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => updateZoomAroundPoint(1)}
+                className="font-mono-nums min-w-[48px] rounded-md px-1.5 py-1 text-center text-xs font-semibold text-[#f1f3f5] transition-colors hover:bg-[#23272e]"
+              >
+                {zoomPercent}%
+              </button>
+              <button
+                type="button"
+                onClick={() => updateZoomAroundPoint(zoomRef.current + 0.25)}
+                aria-label="Zoom in PDF"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[#f1f3f5] transition-colors hover:bg-[#23272e]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </div>
@@ -480,9 +737,9 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
         {notebookOpen && (
           <aside
             aria-label={t.notebookBtn}
-            className="flex min-h-[65vh] flex-col items-center justify-start overflow-auto rounded-xl border border-[#2f343d] bg-[#1b1e23] p-4"
+            className="flex min-h-[65vh] flex-col items-start justify-start overflow-auto rounded-xl border border-[#2f343d] bg-[#1b1e23] p-4"
           >
-            <div className="notebook-paper-sheet relative inline-block shadow-2xl">
+            <div className="notebook-paper-sheet relative mx-auto shrink-0 shadow-2xl">
               <canvas
                 ref={notebookCanvasRef}
                 onPointerDown={(e) =>
@@ -497,6 +754,7 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
                   handleCanvasPointerMove(
                     notebookCanvasRef.current,
                     isDrawingNotebookRef,
+                    false,
                     e
                   )
                 }
@@ -504,7 +762,7 @@ export function PdfReader({ book, lang, onBack }: PdfReaderProps) {
                 onPointerCancel={() =>
                   handleCanvasPointerUp(isDrawingNotebookRef)
                 }
-                className="block h-auto max-w-full touch-none cursor-crosshair"
+                className="block touch-none cursor-crosshair"
               />
             </div>
           </aside>

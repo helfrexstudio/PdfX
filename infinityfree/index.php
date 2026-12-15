@@ -177,11 +177,18 @@ $appVer = @filemtime(__DIR__ . '/assets/js/app.js') ?: '20261214';
     <div id="reader-error-banner" class="reader-error-banner hidden" role="alert"></div>
 
     <div id="reader-workspace" class="reader-workspace">
-      <div id="reader-stage" class="reader-stage">
-        <div id="reader-loading" class="reader-loading hidden" data-i18n="loadingPdf">PDF yüklənir...</div>
-        <div id="pdf-canvas-stack" class="pdf-canvas-stack">
-          <canvas id="pdf-render-canvas"></canvas>
-          <canvas id="pdf-draw-canvas"></canvas>
+      <div class="reader-stage-wrap">
+        <div id="reader-stage" class="reader-stage">
+          <div id="reader-loading" class="reader-loading hidden" data-i18n="loadingPdf">PDF yüklənir...</div>
+          <div id="pdf-canvas-stack" class="pdf-canvas-stack">
+            <canvas id="pdf-render-canvas"></canvas>
+            <canvas id="pdf-draw-canvas"></canvas>
+          </div>
+        </div>
+        <div id="pdf-zoom-hud" class="pdf-zoom-hud hidden" aria-label="PDF Zoom">
+          <button type="button" id="pdf-zoom-out-btn" class="pdf-zoom-btn" aria-label="Zoom out PDF">-</button>
+          <button type="button" id="pdf-zoom-reset-btn" class="pdf-zoom-label">100%</button>
+          <button type="button" id="pdf-zoom-in-btn" class="pdf-zoom-btn" aria-label="Zoom in PDF">+</button>
         </div>
       </div>
 
